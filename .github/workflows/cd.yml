@@ -41,30 +41,7 @@ jobs:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: "1.26.12"
-          cache-dependency-path: backend/go.sum
-
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: package-lock.json
-
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
-
-      - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
-        with:
-          version: 3.x
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build reproducible Lambda zip
-        run: task build:lambda
-
-      # Single root lockfile — npm workspaces install frontend + @reign/core.
-      - name: Frontend install dependencies
-        run: npm ci
 
       - name: Terraform Init
         working-directory: infra/envs/acc
@@ -100,77 +77,18 @@ jobs:
             -var="lambda_zip_path=${{ github.workspace }}/backend/build/lambda.zip" \
             -var="daily_cron_lambda_zip_path=${{ github.workspace }}/backend/build/daily-cron.zip"
 
-      - name: Fetch Clerk publishable key from SSM
-        id: clerk
+      # acc is offline, so the check is that nothing answers any more. The
+      # CloudFront hostname stops resolving once the distribution is gone;
+      # retry because DNS caches can outlive it for a few minutes.
+      - name: Verify acc is offline
         run: |
-          # Read the publishable key from the SSM parameter created by
-          # Terraform on the previous step. SSM is the source of truth so
-          # rotations done in the SSM console flow through to subsequent
-          # frontend builds without a Terraform change.
-          PARAM_NAME=$(terraform -chdir=infra/envs/acc output -raw clerk_publishable_key_param_name)
-          PUBLISHABLE_KEY=$(aws ssm get-parameter \
-            --name "${PARAM_NAME}" \
-            --query 'Parameter.Value' \
-            --output text)
-          # Mask before exporting so it never appears in subsequent log
-          # output even though publishable keys are browser-safe.
-          echo "::add-mask::${PUBLISHABLE_KEY}"
-          echo "publishable_key=${PUBLISHABLE_KEY}" >> "$GITHUB_OUTPUT"
-
-      - name: Fetch API Gateway client key from Terraform
-        id: api_key
-        run: |
-          # Browser-distributed API key bound to the client usage plan.
-          # AWS auto-generates the value; Terraform exports it as a
-          # sensitive output. Frontend bakes it into the bundle so every
-          # /api/* request carries `x-api-key` and binds to the usage
-          # plan's per-key throttle.
-          API_KEY=$(terraform -chdir=infra/envs/acc output -raw client_api_key_value)
-          # Mask even though it's browser-public — keeps it out of build logs.
-          echo "::add-mask::${API_KEY}"
-          echo "value=${API_KEY}" >> "$GITHUB_OUTPUT"
-
-      - name: Build frontend
-        working-directory: frontend
-        env:
-          VITE_CLERK_PUBLISHABLE_KEY: ${{ steps.clerk.outputs.publishable_key }}
-          VITE_API_KEY: ${{ steps.api_key.outputs.value }}
-        run: npm run build
-
-      - name: Sync frontend to S3
-        run: |
-          BUCKET=$(terraform -chdir=infra/envs/acc output -raw frontend_bucket_name)
-          # Pass 1: immutable hashed assets (everything except the HTML shell + SW).
-          # --exclude also keeps these two out of the --delete sweep, so they're not removed here.
-          aws s3 sync frontend/dist/ "s3://${BUCKET}" --delete \
-            --exclude "index.html" --exclude "sw.js" \
-            --cache-control "public, max-age=31536000, immutable"
-          # Pass 2: HTML shell + SW must always revalidate so new deploys are picked up.
-          aws s3 cp frontend/dist/index.html "s3://${BUCKET}/index.html" --cache-control "no-cache, must-revalidate"
-          aws s3 cp frontend/dist/sw.js "s3://${BUCKET}/sw.js" --cache-control "no-cache, must-revalidate"
-
-      - name: Invalidate CloudFront cache
-        run: |
-          DIST_ID=$(terraform -chdir=infra/envs/acc output -raw frontend_distribution_id)
-          aws cloudfront create-invalidation --distribution-id "${DIST_ID}" --paths "/*"
-
-      # Post-deploy verification — gates the (native) acc Deployment status.
-      # Last step of the job, so a failure marks the Deployment `failure`.
-      # Probes the live site; receives the browser-public (masked) API key
-      # so it can assert api-key enforcement (keyed 200 / keyless 403).
-      # See frontend/scripts/verify-deploy.mjs.
-      - name: Cache Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
-      - name: Install Playwright chromium
-        working-directory: frontend
-        run: npx playwright install --with-deps chromium
-
-      - name: Post-deploy verification
-        working-directory: frontend
-        env:
-          API_KEY: ${{ steps.api_key.outputs.value }}
-        run: node scripts/verify-deploy.mjs https://reign.acc.steenman.me
+          for attempt in $(seq 1 10); do
+            if ! curl -sS --max-time 15 -o /dev/null https://reign.acc.steenman.me/; then
+              echo "reign.acc.steenman.me is offline"
+              exit 0
+            fi
+            echo "still answering (attempt ${attempt})"
+            sleep 30
+          done
+          echo "::error::reign.acc.steenman.me still answers"
+          exit 1

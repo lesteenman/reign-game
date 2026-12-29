@@ -24,7 +24,7 @@ There is NO VPC, NO RDS, NO ECS — pure serverless.
 ## Environment story
 
 - Two thin per-env roots over shared `modules/*`: **acc** (`infra/envs/acc/`) and **prod** (`infra/envs/prod/`). Each root calls `../../modules/*`, owns its own backend state key, and pins its env identity in a committed `terraform.tfvars` (`environment` + the public domain alias — no secrets).
-  - **acc** (state key `reign-game/acc`) serves the live acceptance domain `reign.acc.steenman.me` (Phase 8, 2026-05-08). Auto-deploys on merge to main via `cd.yml`.
+  - **acc** (state key `reign-game/acc`) is **offline**: its root keeps only `module.database`; see `docs/runbooks/acc-offline.md`. `cd.yml` still applies it on merge to main.
   - **prod** (state key `reign-game/prod`) serves `reign.steenman.me`. Capability only — the pipeline exists (`cd-prod.yml`, manual `workflow_dispatch`) but the first real apply is a runbook step (`docs/runbooks/prod-launch.md`); the prod Environment secrets/cert/Clerk/DNS are go-live prereqs (#132).
 - Per-env isolation is by construction: separate state keys + env-suffixed resource names (`reign-game-{acc,prod}-*`) in the **same AWS account**. Cross-account stays only for DNS/cert.
 - The module block addresses (`module.database`, `module.generation`, `module.api`, `module.frontend`, `module.daily_cron`) are identical across both roots and unchanged from the previous flat root, so the acc state rebound with zero resource churn during the #132 restructure.
@@ -61,7 +61,7 @@ infra/
 ```
 .github/workflows/
 ├── ci.yml                    ← PR: backend test/lint, frontend test, integration + e2e Playwright, terraform validate (envs/prod) + plan (envs/acc, CI_ creds) + recursive fmt-check, security (gitleaks/govulncheck/npm audit). All actions SHA-pinned (#113).
-├── cd.yml                    ← merge to main: build Lambdas → terraform apply (envs/acc) → fetch publishable key from SSM → build frontend with VITE_CLERK_PUBLISHABLE_KEY → sync to S3 → invalidate CloudFront
+├── cd.yml                    ← merge to main: terraform apply (envs/acc, database only while acc is offline) → check the site no longer answers
 ├── cd-prod.yml               ← manual workflow_dispatch (ref input) → terraform apply (envs/prod) under the prod Environment (required reviewer). Mirrors cd.yml; never auto-runs. First apply = runbook (docs/runbooks/prod-launch.md).
 └── generator-check.yml       ← non-blocking soak + property tests on PRs touching backend/internal/generator/**
 ```
