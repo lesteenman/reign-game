@@ -2,7 +2,7 @@
 
 A grid-based puzzle game where you place markers on colored regions, subject to row, column, region, and adjacency constraints. Available as a Progressive Web App.
 
-**Status:** Early development — project foundation and design phase.
+**Status:** Not under active development. Nothing is deployed; see `docs/runbooks/acc-offline.md`.
 
 ## Game Modes
 
