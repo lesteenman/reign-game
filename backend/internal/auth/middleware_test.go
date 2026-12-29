@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/clerk/clerk-sdk-go/v2"
-	gojwt "github.com/go-jose/go-jose/v3/jwt"
+	gojwt "github.com/go-jose/go-jose/v4/jwt"
 )
 
 // fakeVerifier implements sessionVerifier for middleware tests. Every

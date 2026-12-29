@@ -12,7 +12,7 @@ import (
 	"github.com/clerk/clerk-sdk-go/v2"
 	"github.com/clerk/clerk-sdk-go/v2/jwt"
 	"github.com/clerk/clerk-sdk-go/v2/user"
-	gojwt "github.com/go-jose/go-jose/v3/jwt"
+	gojwt "github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/eriksteenman/reign-game/backend/internal/httperr"
 )

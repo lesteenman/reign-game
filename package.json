@@ -6,6 +6,12 @@
     "frontend"
   ],
   "overrides": {
-    "esbuild": "0.28.1"
+    "esbuild": "0.28.1",
+    "workbox-build": {
+      "glob": "^15.0.20"
+    },
+    "metro": {
+      "image-size": "^2.4.0"
+    }
   }
 }
