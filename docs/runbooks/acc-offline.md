@@ -16,7 +16,8 @@ checks that the site does not answer.
 
 ## Bringing it back
 
-1. Revert the commit that added this file and merge. CD recreates the stack,
+1. Revert the commit that added this file, and the later one that empties the
+   frontend bucket in `cd.yml`, and merge. CD recreates the stack,
    rebuilds the frontend and runs the normal post-deploy verification.
 2. Check that `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in the `acc`
    GitHub Environment are current first. The SSM copies were destroyed, so the

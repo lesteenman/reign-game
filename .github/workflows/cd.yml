@@ -52,6 +52,16 @@ jobs:
             -backend-config="region=${{ vars.AWS_REGION }}" \
             -backend-config="use_lockfile=true"
 
+      # Terraform empties a bucket via ListObjectVersions, which the deploy role
+      # is not allowed to call. The bucket is unversioned, so emptying it here
+      # lets the plain DeleteBucket succeed. No-op once the bucket is gone.
+      - name: Empty the frontend bucket
+        run: |
+          BUCKET=reign-game-acc-frontend
+          if aws s3api head-bucket --bucket "${BUCKET}"; then
+            aws s3 rm "s3://${BUCKET}" --recursive --only-show-errors
+          fi
+
       - name: Terraform Apply
         working-directory: infra/envs/acc
         env:
